@@ -63,8 +63,8 @@ struct Token {
 
 struct Lexer<'a> {
     source: &'a str,
-    chars: Vec<char>,
     at: usize,
+    offset: usize,
     line: usize,
     column: usize,
 }
@@ -73,8 +73,8 @@ impl<'a> Lexer<'a> {
     fn new(source: &'a str) -> Self {
         Self {
             source,
-            chars: source.chars().collect(),
             at: 0,
+            offset: 0,
             line: 1,
             column: 1,
         }
@@ -347,7 +347,7 @@ impl<'a> Lexer<'a> {
                 self.advance();
             }
         }
-        let text: String = self.chars[start..self.at].iter().collect();
+        let text = &self.source[start..self.at];
         let number = text.parse().map_err(|_| Diagnostic {
             span,
             message: "invalid numeric literal".into(),
@@ -363,7 +363,7 @@ impl<'a> Lexer<'a> {
         while self.peek().is_some_and(is_ident_continue) {
             self.advance();
         }
-        let name: String = self.chars[start..self.at].iter().collect();
+        let name = self.source[start..self.at].to_owned();
         let kind = if name.eq_ignore_ascii_case("MOD") {
             TokenKind::Mod
         } else {
@@ -373,21 +373,22 @@ impl<'a> Lexer<'a> {
     }
 
     fn peek(&self) -> Option<char> {
-        self.chars.get(self.at).copied()
+        self.source.get(self.at..)?.chars().next()
     }
     fn peek_next(&self) -> Option<char> {
-        self.chars.get(self.at + 1).copied()
+        self.source.get(self.at..)?.chars().nth(1)
     }
     fn span(&self) -> Span {
         Span {
-            offset: self.at,
+            offset: self.offset,
             line: self.line,
             column: self.column,
         }
     }
     fn advance(&mut self) -> Option<char> {
         let ch = self.peek()?;
-        self.at += 1;
+        self.at += ch.len_utf8();
+        self.offset += 1;
         if ch == '\n' {
             self.line += 1;
             self.column = 1;
@@ -1536,7 +1537,7 @@ fn checked_index(index: usize, len: usize) -> Result<usize, RuntimeError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Execution, Host, Interpreter, Value, check, parse};
+    use super::{Execution, Host, Interpreter, Lexer, Value, check, parse};
 
     struct TestHost;
 
@@ -1596,5 +1597,14 @@ mod tests {
     fn repeat_until_block_accepts_inline_open_brace() {
         let execution = run("count ← 0\nREPEAT UNTIL (count = 2) { count ← count + 1 }");
         assert_eq!(execution.variables.get("count"), Some(&Value::Number(2.0)));
+    }
+
+    #[test]
+    fn unicode_byte_cursor_preserves_character_offsets() {
+        let error = Lexer::new("x ← 1 @")
+            .lex()
+            .expect_err("the unsupported character should be rejected");
+
+        assert_eq!((error.span.offset, error.span.column), (6, 7));
     }
 }
