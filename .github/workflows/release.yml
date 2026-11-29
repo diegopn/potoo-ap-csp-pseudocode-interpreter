@@ -88,7 +88,7 @@ jobs:
           tag="${GITHUB_REF_NAME}"
           cd release-assets
           sha256sum *.tar.gz *.zip > SHA256SUMS
-          notes="Initial release of the AP Computer Science Principles 2026 pseudocode interpreter and CLI. Native targets: Linux x86_64 GNU, Windows x86_64 MSVC, Intel macOS x86_64, and Apple silicon macOS arm64. Each archive contains the CLI executable and LICENSE. The CLI reads one UTF-8 source file and standard input, and writes DISPLAY output to standard output. Robot commands require a host-provided RobotGrid; the CLI does not define an exam grid. AP CSP pseudocode is an assessment notation, not a general-purpose programming language. Installation, usage, and supported scope: https://github.com/${GITHUB_REPOSITORY}/blob/${tag}/README.md. Verify archives with SHA256SUMS."
+          notes="Release $tag for the AP Computer Science Principles 2026 pseudocode interpreter and CLI. Native targets: Linux x86_64 GNU, Windows x86_64 MSVC, Intel macOS x86_64, and Apple silicon macOS arm64. Each archive contains the CLI executable and LICENSE. The CLI reads one UTF-8 source file and standard input, and writes DISPLAY output to standard output. Robot commands require a host-provided RobotGrid; the CLI does not define an exam grid. AP CSP pseudocode is an assessment notation, not a general-purpose programming language. Installation, usage, and supported scope: https://github.com/${GITHUB_REPOSITORY}/blob/${tag}/README.md. Verify archives with SHA256SUMS."
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" *.tar.gz *.zip SHA256SUMS \
               --repo "$GITHUB_REPOSITORY" \
