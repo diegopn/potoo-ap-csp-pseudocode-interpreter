@@ -421,6 +421,7 @@ struct Procedure {
 
 #[derive(Clone, Debug)]
 enum Stmt {
+    Located(Span, Box<Stmt>),
     Assign {
         name: String,
         index: Option<Expr>,
@@ -539,6 +540,12 @@ impl Parser {
 
     fn statement(&mut self) -> Result<Stmt, Diagnostic> {
         self.separators();
+        let span = self.current().span;
+        let statement = self.statement_kind()?;
+        Ok(Stmt::Located(span, Box::new(statement)))
+    }
+
+    fn statement_kind(&mut self) -> Result<Stmt, Diagnostic> {
         if self.word("IF") {
             self.advance();
             let condition = self.parenthesized_expression()?;
@@ -859,7 +866,14 @@ fn check_statements(
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for statement in statements {
+        let statement = match statement {
+            Stmt::Located(_, statement) => statement.as_ref(),
+            statement => statement,
+        };
         match statement {
+            Stmt::Located(_, _) => {
+                unreachable!("located statements are unwrapped before checking")
+            }
             Stmt::Assign { index, value, .. } => {
                 if let Some(index) = index {
                     check_expression(index, program, diagnostics);
@@ -1007,6 +1021,17 @@ pub trait Host {
     fn input(&mut self) -> Result<Value, String>;
     fn display(&mut self, value: &Value) -> Result<(), String>;
     fn random_integer(&mut self, lower: i64, upper: i64) -> Result<i64, String>;
+
+    /// Called before each source statement with its one-based location and visible variables.
+    fn on_line(
+        &mut self,
+        _line: usize,
+        _column: usize,
+        _variables: &HashMap<String, Value>,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
     fn robot(&mut self) -> Option<&mut dyn RobotGrid> {
         None
     }
@@ -1109,7 +1134,23 @@ impl<H: Host> Interpreter<H> {
     }
 
     fn execute(&mut self, statement: &Stmt, scope: &mut Scope) -> Result<Flow, RuntimeError> {
+        let (statement, location) = match statement {
+            Stmt::Located(span, statement) => (statement.as_ref(), Some(*span)),
+            statement => (statement, None),
+        };
+        if let Some(location) = location {
+            let mut variables = self.globals.clone();
+            if let Some(local) = &scope.local {
+                variables.extend(local.clone());
+            }
+            self.host
+                .on_line(location.line, location.column, &variables)
+                .map_err(|message| self.error(&message))?;
+        }
         match statement {
+            Stmt::Located(_, _) => {
+                unreachable!("located statements are unwrapped before execution")
+            }
             Stmt::Assign {
                 name, index, value, ..
             } => {
