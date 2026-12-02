@@ -82,13 +82,13 @@ The example displays `Hello, AP CSP!`. The runner reads one UTF-8 source file, r
 
 ## Install a prebuilt runner
 
-The release workflow is configured to publish native v0.2.0 packages for Linux x86_64 GNU, Windows x86_64 MSVC, Intel macOS x86_64, and Apple silicon macOS arm64. After publication, download your system's archive and `SHA256SUMS` from the [GitHub Releases page](https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter/releases). Each archive contains `potoo-ap-csp` (or `potoo-ap-csp.exe` on Windows) and the repository license. Run the commands below from the folder containing both downloads.
+The release workflow is configured to publish native v0.3.0 packages for Linux x86_64 GNU, Windows x86_64 MSVC, Intel macOS x86_64, and Apple silicon macOS arm64. After publication, download your system's archive and `SHA256SUMS` from the [GitHub Releases page](https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter/releases). Each archive contains `potoo-ap-csp` (or `potoo-ap-csp.exe` on Windows) and the repository license. Run the commands below from the folder containing both downloads.
 
 ### Linux x86_64 GNU
 
 ```sh
 set -euo pipefail
-archive="potoo-ap-csp-pseudocode-interpreter-v0.2.0-x86_64-unknown-linux-gnu.tar.gz"
+archive="potoo-ap-csp-pseudocode-interpreter-v0.3.0-x86_64-unknown-linux-gnu.tar.gz"
 grep -F "  $archive" SHA256SUMS | sha256sum --check -
 tar -xzf "$archive"
 mkdir -p "$HOME/.local/bin"
@@ -102,7 +102,7 @@ The Linux build is produced on Ubuntu 22.04 and may require a sufficiently recen
 ### Windows x86_64 MSVC (PowerShell)
 
 ```powershell
-$archive = "potoo-ap-csp-pseudocode-interpreter-v0.2.0-x86_64-pc-windows-msvc.zip"
+$archive = "potoo-ap-csp-pseudocode-interpreter-v0.3.0-x86_64-pc-windows-msvc.zip"
 $line = Get-Content .\SHA256SUMS | Where-Object { $_.EndsWith("  $archive") } | Select-Object -First 1
 if (-not $line) { throw "No SHA256SUMS entry found for $archive" }
 $expected = ($line -split '\s+')[0]
@@ -111,17 +111,17 @@ if ($actual -ne $expected) { throw "SHA-256 mismatch for $archive" }
 $installDir = Join-Path $env:USERPROFILE ".local\bin"
 New-Item -ItemType Directory -Force $installDir | Out-Null
 Expand-Archive -LiteralPath $archive -DestinationPath $installDir
-$exe = Join-Path $installDir "potoo-ap-csp-pseudocode-interpreter-v0.2.0-x86_64-pc-windows-msvc\potoo-ap-csp.exe"
+$exe = Join-Path $installDir "potoo-ap-csp-pseudocode-interpreter-v0.3.0-x86_64-pc-windows-msvc\potoo-ap-csp.exe"
 & $exe .\example.apcsp
 ```
 
-To run `potoo-ap-csp.exe` from any folder, add `$env:USERPROFILE\.local\bin\potoo-ap-csp-pseudocode-interpreter-v0.2.0-x86_64-pc-windows-msvc` to your user `Path` environment variable in Windows Settings.
+To run `potoo-ap-csp.exe` from any folder, add `$env:USERPROFILE\.local\bin\potoo-ap-csp-pseudocode-interpreter-v0.3.0-x86_64-pc-windows-msvc` to your user `Path` environment variable in Windows Settings.
 
 ### Intel macOS x86_64
 
 ```sh
 set -euo pipefail
-archive="potoo-ap-csp-pseudocode-interpreter-v0.2.0-x86_64-apple-darwin.tar.gz"
+archive="potoo-ap-csp-pseudocode-interpreter-v0.3.0-x86_64-apple-darwin.tar.gz"
 grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
 tar -xzf "$archive"
 mkdir -p "$HOME/.local/bin"
@@ -134,7 +134,7 @@ potoo-ap-csp example.apcsp
 
 ```sh
 set -euo pipefail
-archive="potoo-ap-csp-pseudocode-interpreter-v0.2.0-aarch64-apple-darwin.tar.gz"
+archive="potoo-ap-csp-pseudocode-interpreter-v0.3.0-aarch64-apple-darwin.tar.gz"
 grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
 tar -xzf "$archive"
 mkdir -p "$HOME/.local/bin"
