@@ -19,6 +19,17 @@
   <img alt="CLI" src="https://img.shields.io/badge/CLI-6A4C93?style=for-the-badge">
 </p>
 
+Practice algorithms from the AP CSP reference sheet with a standalone pseudocode interpreter.
+
+**Key features**
+
+- Evaluate assignments, numeric and Boolean expressions, strings, and lists.
+- Use selection, repetition, procedures, return values, display, and input.
+- Generate random integers through the interpreter host.
+- Use one-based list indexes with explicit runtime errors for invalid indexes.
+- Route robot commands through RobotGrid; the CLI does not provide a robot grid.
+
+
 This Rust package is part of the Potoo IDE ecosystem and is distributed independently from the desktop interface. Integration with the IDE has not been implemented or verified. AP CSP pseudocode is an assessment notation, not a general-purpose programming language.
 
 ## Original language references
@@ -51,23 +62,6 @@ cargo fmt --all -- --check
 cargo check --locked
 cargo test --locked --all-targets
 ```
-
-## License
-
-This project is licensed under [GPL-3.0-or-later](LICENSE).
-
-## Support
-
-<p align="left">
-  <a href="https://github.com/sponsors/diegopn"><img alt="Become a sponsor" src="https://img.shields.io/badge/Become_a_sponsor-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white"></a>
-</p>
-
-## Project policies
-
-- [Code of conduct](CODE_OF_CONDUCT.md)
-- [Contributing](CONTRIBUTING.md)
-- [Security policy](SECURITY.md)
-- [GPL-3.0-or-later license](LICENSE)
 
 ## Standalone command-line runner
 
@@ -159,3 +153,29 @@ Cargo installs the command in its configured binary directory, usually `~/.cargo
 ## Use as a Rust library
 
 Call `parse(source)` and `check(program)`, then pass the checked program to `Interpreter::new(host).run(&program)`. Implement `Host` for input, display, random values, and optionally `robot()` for a `RobotGrid` implementation. `Execution` returns the final global variables, statement count, and whether robot movement terminated the program.
+
+## License
+
+This project is licensed under [GPL-3.0-or-later](LICENSE).
+
+## Support
+
+If this interpreter is useful in your work, you can support its continued development:
+
+<p align="left">
+  <a href="https://github.com/sponsors/diegopn"><img alt="Become a sponsor" src="https://img.shields.io/badge/Become_a_sponsor-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white"></a>
+</p>
+
+## Project policies
+
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security Policy](SECURITY.md)
+
+## DOI and citation
+
+No Figshare DOI is assigned for this project. Use the repository's [main branch](https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter/tree/main) as the source.
+
+Suggested reference (ABNT NBR 6023:2018):
+
+> NASCIMENTO, Diego Pereira do. *AP CSP Pseudocode Interpreter*. 2026. Programa de computador. Disponível em: https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter/tree/main. Acesso em: 3 dez. 2026.
