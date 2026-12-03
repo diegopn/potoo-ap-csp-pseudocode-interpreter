@@ -19,6 +19,17 @@
   <img alt="CLI" src="https://img.shields.io/badge/CLI-6A4C93?style=for-the-badge">
 </p>
 
+Practice algorithms from the AP CSP reference sheet with a standalone pseudocode interpreter.
+
+**Key features**
+
+- Evaluate assignments, numeric and Boolean expressions, strings, and lists.
+- Use selection, repetition, procedures, return values, display, and input.
+- Generate random integers through the interpreter host.
+- Use one-based list indexes with explicit runtime errors for invalid indexes.
+- Route robot commands through RobotGrid; the CLI does not provide a robot grid.
+
+
 This Rust package is part of the Potoo IDE ecosystem and is distributed independently from the desktop interface. Integration with the IDE has not been implemented or verified. AP CSP pseudocode is an assessment notation, not a general-purpose programming language.
 
 ## Original language references
