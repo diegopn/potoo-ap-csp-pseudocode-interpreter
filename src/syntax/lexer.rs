@@ -59,9 +59,7 @@ impl<'a> Lexer<'a> {
         while let Some(ch) = self.peek() {
             let span = self.span();
             match ch {
-                ' ' | '\t' | '\r' => {
-                    self.advance();
-                }
+                ' ' | '\t' | '\r' => self.skip_horizontal_whitespace(),
                 '\n' => {
                     self.advance();
                     tokens.push(Token {
@@ -344,6 +342,17 @@ impl<'a> Lexer<'a> {
             TokenKind::Ident(name)
         };
         Token { kind, span }
+    }
+
+    fn skip_horizontal_whitespace(&mut self) {
+        let remaining = &self.source[self.at..];
+        let skipped = remaining
+            .bytes()
+            .take_while(|byte| matches!(byte, b' ' | b'\t' | b'\r'))
+            .count();
+        self.at += skipped;
+        self.offset += skipped;
+        self.column += skipped;
     }
 
     fn peek(&self) -> Option<char> {
