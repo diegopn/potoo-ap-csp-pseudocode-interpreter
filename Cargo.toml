@@ -9,6 +9,9 @@ homepage = "https://diegopn.github.io/potoo-site/manual/ap-csp-pseudocode/"
 readme = "README.md"
 description = "A Rust interpreter for the AP CSP assessment pseudocode notation."
 
+[profile.release]
+strip = "symbols"
+
 [lib]
 name = "potoo_ap_csp_pseudocode_interpreter"
 path = "src/lib.rs"

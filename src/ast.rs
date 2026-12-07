@@ -1,10 +1,12 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::diagnostic::Span;
 
 #[derive(Clone, Debug)]
 pub struct Program {
-    pub(crate) procedures: HashMap<String, Procedure>,
+    pub(crate) procedures: Arc<HashMap<String, Arc<Procedure>>>,
+    pub(crate) normalized_names: Arc<HashMap<String, String>>,
     pub(crate) statements: Vec<Stmt>,
 }
 

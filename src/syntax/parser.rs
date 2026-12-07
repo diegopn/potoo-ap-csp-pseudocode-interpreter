@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use super::lexer::{Lexer, Token, TokenKind};
 use crate::ast::{BinaryOp, Expr, Procedure, Program, Stmt, UnaryOp};
@@ -7,19 +8,28 @@ use crate::diagnostic::Diagnostic;
 struct Parser {
     tokens: Vec<Token>,
     at: usize,
+    normalized_names: HashMap<String, String>,
 }
 
 impl Parser {
     fn parse(tokens: Vec<Token>) -> Result<Program, Diagnostic> {
-        let mut parser = Self { tokens, at: 0 };
+        let mut parser = Self {
+            tokens,
+            at: 0,
+            normalized_names: HashMap::new(),
+        };
         let mut procedures = HashMap::new();
         let mut statements = Vec::new();
         parser.separators();
         while !parser.is(&TokenKind::Eof) {
             if parser.word("PROCEDURE") {
                 let procedure = parser.procedure()?;
-                let key = procedure.name.to_ascii_lowercase();
-                if procedures.insert(key, procedure.clone()).is_some() {
+                let key = parser
+                    .normalized_names
+                    .get(&procedure.name)
+                    .cloned()
+                    .unwrap_or_else(|| procedure.name.to_ascii_lowercase());
+                if procedures.insert(key, Arc::new(procedure)).is_some() {
                     return Err(parser.error("procedure is declared more than once"));
                 }
             } else {
@@ -27,8 +37,10 @@ impl Parser {
             }
             parser.separators();
         }
+        let normalized_names = Arc::new(parser.normalized_names);
         Ok(Program {
-            procedures,
+            procedures: Arc::new(procedures),
+            normalized_names,
             statements,
         })
     }
@@ -120,6 +132,7 @@ impl Parser {
             return Ok(Stmt::Return(expression));
         }
         if let TokenKind::Ident(name) = self.current().kind.clone() {
+            self.remember_name(&name);
             let saved = self.at;
             self.advance();
             let index = if self.take(&TokenKind::LeftBracket) {
@@ -220,6 +233,7 @@ impl Parser {
             }
             TokenKind::Ident(name) => {
                 self.advance();
+                self.remember_name(&name);
                 Ok(Expr::Variable(name))
             }
             TokenKind::Minus => {
@@ -291,6 +305,7 @@ impl Parser {
         match self.current().kind.clone() {
             TokenKind::Ident(name) => {
                 self.advance();
+                self.remember_name(&name);
                 Ok(name)
             }
             _ => Err(self.error("expected identifier")),
@@ -342,6 +357,13 @@ impl Parser {
         Diagnostic {
             span: self.current().span,
             message: message.to_owned(),
+        }
+    }
+
+    fn remember_name(&mut self, name: &str) {
+        if !self.normalized_names.contains_key(name) {
+            self.normalized_names
+                .insert(name.to_owned(), name.to_ascii_lowercase());
         }
     }
 }

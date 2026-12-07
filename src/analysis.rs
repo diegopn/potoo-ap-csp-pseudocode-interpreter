@@ -9,7 +9,12 @@ pub fn check(program: Program) -> Result<CheckedProgram, Vec<Diagnostic>> {
     for procedure in program.procedures.values() {
         let mut names = std::collections::HashSet::new();
         for name in &procedure.parameters {
-            if !names.insert(name.to_ascii_lowercase()) {
+            let key = program
+                .normalized_names
+                .get(name)
+                .map(String::as_str)
+                .unwrap_or(name);
+            if !names.insert(key) {
                 diagnostics.push(Diagnostic {
                     span: Span::default(),
                     message: format!(
@@ -105,16 +110,14 @@ fn check_expression(expression: &Expr, program: &Program, diagnostics: &mut Vec<
             for arg in args {
                 check_expression(arg, program, diagnostics);
             }
-            let expected = match name.to_ascii_uppercase().as_str() {
-                "DISPLAY" | "LENGTH" | "CAN_MOVE" => Some(1),
-                "INPUT" | "MOVE_FORWARD" | "ROTATE_LEFT" | "ROTATE_RIGHT" => Some(0),
-                "RANDOM" | "APPEND" | "REMOVE" => Some(2),
-                "INSERT" => Some(3),
-                _ => program
-                    .procedures
-                    .get(&name.to_ascii_lowercase())
-                    .map(|p| p.parameters.len()),
-            };
+            let expected = builtin_arity(name).or_else(|| {
+                let key = program
+                    .normalized_names
+                    .get(name)
+                    .map(String::as_str)
+                    .unwrap_or(name);
+                program.procedures.get(key).map(|p| p.parameters.len())
+            });
             match expected {
                 Some(arity) if arity == args.len() => {}
                 Some(arity) => diagnostics.push(Diagnostic {
@@ -132,4 +135,22 @@ fn check_expression(expression: &Expr, program: &Program, diagnostics: &mut Vec<
         }
         Expr::Number(_) | Expr::String(_) | Expr::Boolean(_) | Expr::Variable(_) => {}
     }
+}
+
+fn builtin_arity(name: &str) -> Option<usize> {
+    [
+        ("DISPLAY", 1),
+        ("LENGTH", 1),
+        ("CAN_MOVE", 1),
+        ("INPUT", 0),
+        ("MOVE_FORWARD", 0),
+        ("ROTATE_LEFT", 0),
+        ("ROTATE_RIGHT", 0),
+        ("RANDOM", 2),
+        ("APPEND", 2),
+        ("REMOVE", 2),
+        ("INSERT", 3),
+    ]
+    .into_iter()
+    .find_map(|(builtin, arity)| name.eq_ignore_ascii_case(builtin).then_some(arity))
 }
