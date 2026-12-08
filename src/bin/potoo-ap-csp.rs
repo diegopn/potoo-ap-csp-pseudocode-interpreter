@@ -1,14 +1,22 @@
-use std::io::{self, Write};
+use std::io::{self, BufWriter, Write};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use potoo_ap_csp_pseudocode_interpreter::{Host, Interpreter, Value, check, parse};
 
 struct CliHost {
     random_state: u64,
+    output: BufWriter<io::Stdout>,
+}
+
+impl CliHost {
+    fn flush_output(&mut self) -> io::Result<()> {
+        self.output.flush()
+    }
 }
 
 impl Host for CliHost {
     fn input(&mut self) -> Result<Value, String> {
+        self.output.flush().map_err(|error| error.to_string())?;
         let mut input = String::new();
         io::stdin()
             .read_line(&mut input)
@@ -25,8 +33,11 @@ impl Host for CliHost {
     }
 
     fn display(&mut self, value: &Value) -> Result<(), String> {
-        print!("{value} ");
-        io::stdout().flush().map_err(|error| error.to_string())
+        write!(self.output, "{value} ").map_err(|error| error.to_string())
+    }
+
+    fn observes_lines(&self) -> bool {
+        false
     }
 
     fn random_integer(&mut self, lower: i64, upper: i64) -> Result<i64, String> {
@@ -75,9 +86,15 @@ fn run() -> Result<(), String> {
         .map_err(|error| error.to_string())?
         .as_nanos() as u64
         | 1;
-    let mut interpreter = Interpreter::new(CliHost { random_state: seed });
+    let mut interpreter = Interpreter::new(CliHost {
+        random_state: seed,
+        output: BufWriter::new(io::stdout()),
+    });
+    let execution = interpreter.run(&checked);
     interpreter
-        .run(&checked)
+        .host_mut()
+        .flush_output()
         .map_err(|error| error.to_string())?;
+    execution.map_err(|error| error.to_string())?;
     Ok(())
 }

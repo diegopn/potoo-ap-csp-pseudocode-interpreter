@@ -1,9 +1,12 @@
 use std::env;
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
 
@@ -93,4 +96,50 @@ fn cli_rejects_malformed_source_with_useful_diagnostic() {
         stderr.to_lowercase().contains("expected"),
         "missing useful diagnostic: {stderr}"
     );
+}
+
+#[test]
+fn cli_flushes_display_before_waiting_for_input() {
+    let source = SourceFile::new("apcsp", "DISPLAY(\"prompt\")\nDISPLAY(INPUT())\n");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_potoo-ap-csp"))
+        .arg(&source.0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("CLI should start");
+    let mut stdout = child.stdout.take().expect("stdout should be piped");
+    let (sender, receiver) = mpsc::channel();
+    let reader = thread::spawn(move || {
+        let mut prompt = vec![0; b"prompt ".len()];
+        let result = stdout.read_exact(&mut prompt);
+        let _ = sender.send((result, prompt, stdout));
+    });
+
+    let received = receiver.recv_timeout(Duration::from_secs(2));
+    if received.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = reader.join();
+        panic!("CLI did not flush displayed text before reading input");
+    }
+    let (read_result, prompt, mut stdout) = received.expect("prompt should arrive");
+    read_result.expect("prompt should be readable");
+    assert_eq!(prompt, b"prompt ");
+
+    child
+        .stdin
+        .as_mut()
+        .expect("stdin should be piped")
+        .write_all(b"42\n")
+        .expect("input should be writable");
+    drop(child.stdin.take());
+
+    let mut remainder = Vec::new();
+    stdout
+        .read_to_end(&mut remainder)
+        .expect("remaining output should be readable");
+    assert!(child.wait().expect("CLI should finish").success());
+    assert_eq!(remainder, b"42 ");
+    reader.join().expect("stdout reader should finish");
 }
