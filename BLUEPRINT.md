@@ -50,6 +50,8 @@ The paths below are the current Rust source inventory. Responsibility is grouped
 
 The library surface and its host traits are defined in `src/lib.rs` and the modules it re-exports. Prefer the existing parse/check/execute entry points and host abstractions when embedding the interpreter. Host implementations may provide input, output, files, graphics, time, randomness, modules or other services only where the current API exposes them. Avoid global process state and keep host effects observable and testable.
 
+`Host::should_stop` provides cooperative cancellation at execution ticks and during list iteration. It defaults to `false` and is independent of `observes_lines` and `on_line`. A request returns a runtime error with the message `execution stopped`. The host continues to supply the robot grid through `Host::robot`.
+
 ## Diagnostics and failure behavior
 
 - Syntax and analysis errors should identify the relevant source span or location where the current model supports it.

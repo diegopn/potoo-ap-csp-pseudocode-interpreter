@@ -177,6 +177,7 @@ impl<H: Host> Interpreter<H> {
                     return Err(self.error("FOR EACH requires a list"));
                 };
                 for value in values {
+                    self.poll_stop()?;
                     self.assign(item, value, scope);
                     match self.execute_block(body, scope)? {
                         Flow::Continue => {}
