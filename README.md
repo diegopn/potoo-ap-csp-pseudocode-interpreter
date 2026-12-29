@@ -179,3 +179,12 @@ No Figshare DOI is assigned for this project. Use the repository's [main branch]
 Suggested reference (ABNT NBR 6023:2018):
 
 > NASCIMENTO, Diego Pereira do. *AP CSP Pseudocode Interpreter*. 2026. Programa de computador. Disponível em: https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter/tree/main. Acesso em: 3 dez. 2026.
+
+### Execution limits
+
+Integer literals and integer arithmetic are limited to the exact range
+-9007199254740991 through 9007199254740991. The parser limits nested
+expressions and blocks to 32 levels and each expression to 128 binary
+operators or indexing operations. Procedure calls are limited to 32 levels.
+These limits return diagnostics instead of exhausting the host stack.
+Semantic diagnostics point to the containing statement.

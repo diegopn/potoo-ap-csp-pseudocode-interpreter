@@ -320,10 +320,22 @@ impl<'a> Lexer<'a> {
             }
         }
         let text = &self.source[start..self.at];
-        let number = text.parse().map_err(|_| Diagnostic {
+        if !text.contains('.') && text.parse::<u64>().map_or(true, |n| n >= (1u64 << 53)) {
+            return Err(Diagnostic {
+                span,
+                message: "integer literal is outside the supported exact range".into(),
+            });
+        }
+        let number: f64 = text.parse().map_err(|_| Diagnostic {
             span,
             message: "invalid numeric literal".into(),
         })?;
+        if !number.is_finite() || (number.fract() == 0.0 && number.abs() >= (1u64 << 53) as f64) {
+            return Err(Diagnostic {
+                span,
+                message: "numeric literal is outside the supported range".into(),
+            });
+        }
         Ok(Token {
             kind: TokenKind::Number(number),
             span,

@@ -41,10 +41,11 @@ fn check_statements(
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for statement in statements {
-        let statement = match statement {
-            Stmt::Located(_, statement) => statement.as_ref(),
-            statement => statement,
+        let (statement, span) = match statement {
+            Stmt::Located(span, statement) => (statement.as_ref(), *span),
+            statement => (statement, Span::default()),
         };
+        let first_diagnostic = diagnostics.len();
         match statement {
             Stmt::Located(_, _) => {
                 unreachable!("located statements are unwrapped before checking")
@@ -85,6 +86,11 @@ fn check_statements(
                     });
                 }
                 check_expression(expression, program, diagnostics);
+            }
+        }
+        for diagnostic in &mut diagnostics[first_diagnostic..] {
+            if diagnostic.span == Span::default() {
+                diagnostic.span = span;
             }
         }
     }

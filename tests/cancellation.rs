@@ -13,7 +13,7 @@ struct TestHost {
 }
 
 #[derive(Default)]
-struct Grid(usize);
+struct Grid(usize, bool);
 
 impl RobotGrid for Grid {
     fn can_move(&self, _: potoo_ap_csp_pseudocode_interpreter::Direction) -> bool {
@@ -21,7 +21,7 @@ impl RobotGrid for Grid {
     }
     fn move_forward(&mut self) -> bool {
         self.0 += 1;
-        true
+        !self.1
     }
     fn rotate_left(&mut self) {}
     fn rotate_right(&mut self) {}
@@ -118,4 +118,17 @@ fn robot_and_line_frequency_are_preserved_with_cooperative_polling() {
         );
         assert!(host.polls > 0);
     }
+}
+
+#[test]
+fn blocked_robot_stops_before_other_expression_effects() {
+    let program = check(parse("x ← MOVE_FORWARD() + INPUT()\nDISPLAY(1)").unwrap()).unwrap();
+    let host = TestHost {
+        robot: Some(Grid(0, true)),
+        ..TestHost::default()
+    };
+    let mut interpreter = Interpreter::new(host);
+    let execution = interpreter.run(&program).unwrap();
+    assert!(execution.terminated_by_robot);
+    assert!(interpreter.host().output.is_empty());
 }

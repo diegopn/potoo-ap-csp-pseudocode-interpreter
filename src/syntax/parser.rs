@@ -8,6 +8,9 @@ use crate::diagnostic::Diagnostic;
 struct Parser {
     tokens: Vec<Token>,
     at: usize,
+    expression_depth: usize,
+    expression_operators: usize,
+    block_depth: usize,
     normalized_names: HashMap<String, String>,
 }
 
@@ -16,6 +19,9 @@ impl Parser {
         let mut parser = Self {
             tokens,
             at: 0,
+            expression_depth: 0,
+            expression_operators: 0,
+            block_depth: 0,
             normalized_names: HashMap::new(),
         };
         let mut procedures = HashMap::new();
@@ -126,9 +132,14 @@ impl Parser {
         }
         if self.word("RETURN") {
             self.advance();
-            self.take(&TokenKind::LeftParen);
+            let parenthesized = self.take(&TokenKind::LeftParen);
             let expression = self.expression(0)?;
-            self.take(&TokenKind::RightParen);
+            if parenthesized {
+                self.expect(
+                    &TokenKind::RightParen,
+                    "expected closing parenthesis after RETURN",
+                )?;
+            }
             return Ok(Stmt::Return(expression));
         }
         if let TokenKind::Ident(name) = self.current().kind.clone() {
@@ -157,6 +168,16 @@ impl Parser {
     }
 
     fn block(&mut self) -> Result<Vec<Stmt>, Diagnostic> {
+        if self.block_depth >= 32 {
+            return Err(self.error("block nesting limit exceeded"));
+        }
+        self.block_depth += 1;
+        let result = self.block_inner();
+        self.block_depth -= 1;
+        result
+    }
+
+    fn block_inner(&mut self) -> Result<Vec<Stmt>, Diagnostic> {
         while self.is(&TokenKind::Newline) {
             self.advance();
         }
@@ -179,9 +200,26 @@ impl Parser {
     }
 
     fn expression(&mut self, min_precedence: u8) -> Result<Expr, Diagnostic> {
+        if self.expression_depth >= 32 {
+            return Err(self.error("expression nesting limit exceeded"));
+        }
+        if self.expression_depth == 0 {
+            self.expression_operators = 0;
+        }
+        self.expression_depth += 1;
+        let result = self.expression_inner(min_precedence);
+        self.expression_depth -= 1;
+        result
+    }
+
+    fn expression_inner(&mut self, min_precedence: u8) -> Result<Expr, Diagnostic> {
         let mut left = self.prefix()?;
         loop {
             if self.take(&TokenKind::LeftBracket) {
+                self.expression_operators += 1;
+                if self.expression_operators > 128 {
+                    return Err(self.error("expression operator limit exceeded"));
+                }
                 let index = self.expression(0)?;
                 self.expect(&TokenKind::RightBracket, "expected `]` after index")?;
                 left = Expr::Index(Box::new(left), Box::new(index));
@@ -200,6 +238,10 @@ impl Parser {
             };
             if precedence < min_precedence {
                 break;
+            }
+            self.expression_operators += 1;
+            if self.expression_operators > 128 {
+                return Err(self.error("expression operator limit exceeded"));
             }
             self.advance();
             let right = self.expression(precedence + 1)?;
@@ -229,7 +271,7 @@ impl Parser {
             }
             TokenKind::Ident(ref name) if name.eq_ignore_ascii_case("NOT") => {
                 self.advance();
-                Ok(Expr::Unary(UnaryOp::Not, Box::new(self.expression(6)?)))
+                Ok(Expr::Unary(UnaryOp::Not, Box::new(self.expression(3)?)))
             }
             TokenKind::Ident(name) => {
                 self.advance();
