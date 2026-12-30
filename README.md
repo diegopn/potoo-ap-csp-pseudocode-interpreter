@@ -30,7 +30,7 @@ Practice algorithms from the AP CSP reference sheet with a standalone pseudocode
 - Route robot commands through RobotGrid; the CLI does not provide a robot grid.
 
 
-This Rust package is part of the Potoo IDE ecosystem and is distributed independently from the desktop interface. Integration with the IDE has not been implemented or verified. AP CSP pseudocode is an assessment notation, not a general-purpose programming language.
+[Potoo IDE v0.4.0](https://github.com/diegopn/potoo-ide/releases/tag/v0.4.0) includes this interpreter for `.apcsp` files. AP CSP pseudocode is an assessment notation, not a general-purpose programming language. The desktop IDE and this repository’s standalone command-line runner are distributed separately. Neither provides a robot grid; a Rust host can supply one through `RobotGrid`. The commands below are for the standalone runner.
 
 ## Original language references
 
@@ -179,3 +179,12 @@ No Figshare DOI is assigned for this project. Use the repository's [main branch]
 Suggested reference (ABNT NBR 6023:2018):
 
 > NASCIMENTO, Diego Pereira do. *AP CSP Pseudocode Interpreter*. 2026. Programa de computador. Disponível em: https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter/tree/main. Acesso em: 3 dez. 2026.
+
+### Execution limits
+
+Integer literals and integer arithmetic are limited to the exact range
+-9007199254740991 through 9007199254740991. The parser limits nested
+expressions and blocks to 32 levels and each expression to 128 binary
+operators or indexing operations. Procedure calls are limited to 32 levels.
+These limits return diagnostics instead of exhausting the host stack.
+Semantic diagnostics point to the containing statement.

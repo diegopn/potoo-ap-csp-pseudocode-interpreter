@@ -23,6 +23,14 @@ pub trait Host {
     fn display(&mut self, value: &Value) -> Result<(), String>;
     fn random_integer(&mut self, lower: i64, upper: i64) -> Result<i64, String>;
 
+    /// Requests cooperative cancellation independently of line observation.
+    ///
+    /// A request ends execution with a runtime error whose message is
+    /// `execution stopped`. The default preserves existing host behavior.
+    fn should_stop(&mut self) -> bool {
+        false
+    }
+
     /// Whether the interpreter should capture source locations and visible variables.
     ///
     /// This defaults to `true` to preserve line events for existing hosts.
@@ -30,8 +38,15 @@ pub trait Host {
         true
     }
 
-    /// Called before each source statement with its one-based location and visible variables
-    /// when `observes_lines` returns `true`.
+    /// Whether line events include a copy of visible variables.
+    ///
+    /// Return false for position-only events. The default preserves existing hosts.
+    fn captures_variables(&self) -> bool {
+        true
+    }
+
+    /// Called before each source statement when `observes_lines` is true.
+    /// Variables are empty when `captures_variables` is false.
     fn on_line(
         &mut self,
         _line: usize,

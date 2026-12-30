@@ -28,6 +28,7 @@ pub struct Interpreter<H: Host> {
     procedures: Arc<HashMap<String, Arc<Procedure>>>,
     normalized_names: Arc<HashMap<String, String>>,
     steps: usize,
+    call_depth: usize,
     step_limit: usize,
     terminated_by_robot: bool,
 }
@@ -40,6 +41,7 @@ impl<H: Host> Interpreter<H> {
             procedures: Arc::new(HashMap::new()),
             normalized_names: Arc::new(HashMap::new()),
             steps: 0,
+            call_depth: 0,
             step_limit: 1_000_000,
             terminated_by_robot: false,
         }
@@ -63,9 +65,13 @@ impl<H: Host> Interpreter<H> {
         self.procedures = Arc::clone(&program.0.procedures);
         self.normalized_names = Arc::clone(&program.0.normalized_names);
         self.steps = 0;
+        self.call_depth = 0;
         self.terminated_by_robot = false;
         let mut scope = Scope::default();
-        let flow = self.execute_block(&program.0.statements, &mut scope)?;
+        let flow = match self.execute_block(&program.0.statements, &mut scope) {
+            Err(_) if self.terminated_by_robot => Flow::Terminate,
+            result => result?,
+        };
         if matches!(flow, Flow::Return(_)) {
             return Err(self.error("RETURN cannot be used outside a procedure"));
         }
@@ -101,9 +107,12 @@ impl<H: Host> Interpreter<H> {
         };
         if self.host.observes_lines() {
             if let Some(location) = location {
-                let mut variables = self.globals.clone();
-                if let Some(local) = &scope.local {
-                    variables.extend(local.clone());
+                let mut variables = HashMap::new();
+                if self.host.captures_variables() {
+                    variables.clone_from(&self.globals);
+                    if let Some(local) = &scope.local {
+                        variables.extend(local.clone());
+                    }
                 }
                 self.host
                     .on_line(location.line, location.column, &variables)
@@ -162,21 +171,22 @@ impl<H: Host> Interpreter<H> {
                 }
                 Ok(Flow::Continue)
             }
-            Stmt::RepeatUntil { condition, body } => loop {
-                self.tick()?;
-                match self.execute_block(body, scope)? {
-                    Flow::Continue => {}
-                    flow => return Ok(flow),
+            Stmt::RepeatUntil { condition, body } => {
+                while !Self::boolean(self.evaluate(condition, scope)?)? {
+                    self.tick()?;
+                    match self.execute_block(body, scope)? {
+                        Flow::Continue => {}
+                        flow => return Ok(flow),
+                    }
                 }
-                if Self::boolean(self.evaluate(condition, scope)?)? {
-                    return Ok(Flow::Continue);
-                }
-            },
+                Ok(Flow::Continue)
+            }
             Stmt::ForEach { item, list, body } => {
                 let Value::List(values) = self.evaluate(list, scope)? else {
                     return Err(self.error("FOR EACH requires a list"));
                 };
                 for value in values {
+                    self.poll_stop()?;
                     self.assign(item, value, scope);
                     match self.execute_block(body, scope)? {
                         Flow::Continue => {}

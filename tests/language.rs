@@ -113,3 +113,71 @@ fn in_place_list_mutations_preserve_copied_list_values() {
         Some(&Value::List(vec![Value::Number(1.0), Value::Number(2.0)]))
     );
 }
+
+#[test]
+fn repeat_until_checks_before_the_first_iteration() {
+    let program = parse("x ← 0\nREPEAT UNTIL (TRUE) { x ← x + 1 }").unwrap();
+    let checked = check(program).unwrap();
+    let execution = Interpreter::new(TraceHost::default())
+        .run(&checked)
+        .unwrap();
+    assert_eq!(execution.variables.get("x"), Some(&Value::Number(0.0)));
+}
+
+#[test]
+fn negation_return_and_direction_names_work_in_expressions() {
+    let program = parse("left ← 7\nx ← 1\nPROCEDURE f(right) { RETURN(right) }\nresult ← f(left)\nflag ← NOT x = 2 AND TRUE").unwrap();
+    let execution = Interpreter::new(TraceHost::default())
+        .run(&check(program).unwrap())
+        .unwrap();
+    assert_eq!(execution.variables.get("result"), Some(&Value::Number(7.0)));
+    assert_eq!(execution.variables.get("flag"), Some(&Value::Boolean(true)));
+    assert!(parse("PROCEDURE f() { RETURN(1 }").is_err());
+    assert!(parse("PROCEDURE f() { RETURN 1 }").is_ok());
+}
+
+#[test]
+fn nested_list_mutations_keep_the_latest_value() {
+    let program =
+        parse("a ← [1]\nPROCEDURE change() { APPEND(a, 2) RETURN 3 }\nAPPEND(a, change())")
+            .unwrap();
+    let execution = Interpreter::new(TraceHost::default())
+        .run(&check(program).unwrap())
+        .unwrap();
+    assert_eq!(
+        execution.variables.get("a"),
+        Some(&Value::List(vec![
+            Value::Number(1.0),
+            Value::Number(2.0),
+            Value::Number(3.0)
+        ]))
+    );
+}
+
+#[test]
+fn excessive_depth_and_inexact_integers_are_rejected() {
+    let nested = format!("DISPLAY({}1{})", "(".repeat(20_000), ")".repeat(20_000));
+    assert!(parse(&nested).is_err());
+    let chain = format!("DISPLAY({}1)", "1 + ".repeat(20_000));
+    assert!(parse(&chain).is_err());
+    assert!(parse("DISPLAY(9007199254740992)").is_err());
+    let program = check(parse("x ← 9007199254740991 + 1").unwrap()).unwrap();
+    assert!(
+        Interpreter::new(TraceHost::default())
+            .run(&program)
+            .is_err()
+    );
+    let program = check(parse("PROCEDURE f() { RETURN(f()) } f()").unwrap()).unwrap();
+    assert!(
+        Interpreter::new(TraceHost::default())
+            .run(&program)
+            .is_err()
+    );
+}
+
+#[test]
+fn semantic_errors_point_to_the_containing_statement() {
+    let program = parse("x ← 1\nDISPLAY(missing())").unwrap();
+    let errors = check(program).unwrap_err();
+    assert_eq!((errors[0].span.line, errors[0].span.column), (2, 1));
+}

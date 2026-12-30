@@ -8,32 +8,50 @@ use crate::diagnostic::Diagnostic;
 struct Parser {
     tokens: Vec<Token>,
     at: usize,
+    expression_depth: usize,
+    expression_operators: usize,
+    block_depth: usize,
     normalized_names: HashMap<String, String>,
+    recover: bool,
 }
 
 impl Parser {
-    fn parse(tokens: Vec<Token>) -> Result<Program, Diagnostic> {
+    fn parse(tokens: Vec<Token>, recover: bool) -> Result<Program, Diagnostic> {
         let mut parser = Self {
             tokens,
             at: 0,
+            expression_depth: 0,
+            expression_operators: 0,
+            block_depth: 0,
             normalized_names: HashMap::new(),
+            recover,
         };
         let mut procedures = HashMap::new();
         let mut statements = Vec::new();
         parser.separators();
         while !parser.is(&TokenKind::Eof) {
+            let start_line = parser.current().span.line;
             if parser.word("PROCEDURE") {
-                let procedure = parser.procedure()?;
-                let key = parser
-                    .normalized_names
-                    .get(&procedure.name)
-                    .cloned()
-                    .unwrap_or_else(|| procedure.name.to_ascii_lowercase());
-                if procedures.insert(key, Arc::new(procedure)).is_some() {
-                    return Err(parser.error("procedure is declared more than once"));
+                match parser.procedure() {
+                    Ok(procedure) => {
+                        let key = parser
+                            .normalized_names
+                            .get(&procedure.name)
+                            .cloned()
+                            .unwrap_or_else(|| procedure.name.to_ascii_lowercase());
+                        if procedures.insert(key, Arc::new(procedure)).is_some() && !recover {
+                            return Err(parser.error("procedure is declared more than once"));
+                        }
+                    }
+                    Err(_) if recover => parser.recover_statement(false, start_line),
+                    Err(error) => return Err(error),
                 }
             } else {
-                statements.push(parser.statement()?);
+                match parser.statement() {
+                    Ok(statement) => statements.push(statement),
+                    Err(_) if recover => parser.recover_statement(false, start_line),
+                    Err(error) => return Err(error),
+                }
             }
             parser.separators();
         }
@@ -46,6 +64,7 @@ impl Parser {
     }
 
     fn procedure(&mut self) -> Result<Procedure, Diagnostic> {
+        let span = self.current().span;
         self.expect_word("PROCEDURE")?;
         let name = self.identifier()?;
         self.expect(&TokenKind::LeftParen, "expected `(` after procedure name")?;
@@ -64,6 +83,7 @@ impl Parser {
         )?;
         let body = self.block()?;
         Ok(Procedure {
+            span,
             name,
             parameters,
             body,
@@ -126,9 +146,14 @@ impl Parser {
         }
         if self.word("RETURN") {
             self.advance();
-            self.take(&TokenKind::LeftParen);
+            let parenthesized = self.take(&TokenKind::LeftParen);
             let expression = self.expression(0)?;
-            self.take(&TokenKind::RightParen);
+            if parenthesized {
+                self.expect(
+                    &TokenKind::RightParen,
+                    "expected closing parenthesis after RETURN",
+                )?;
+            }
             return Ok(Stmt::Return(expression));
         }
         if let TokenKind::Ident(name) = self.current().kind.clone() {
@@ -157,6 +182,16 @@ impl Parser {
     }
 
     fn block(&mut self) -> Result<Vec<Stmt>, Diagnostic> {
+        if self.block_depth >= 32 {
+            return Err(self.error("block nesting limit exceeded"));
+        }
+        self.block_depth += 1;
+        let result = self.block_inner();
+        self.block_depth -= 1;
+        result
+    }
+
+    fn block_inner(&mut self) -> Result<Vec<Stmt>, Diagnostic> {
         while self.is(&TokenKind::Newline) {
             self.advance();
         }
@@ -164,10 +199,17 @@ impl Parser {
         let mut statements = Vec::new();
         self.separators();
         while !self.is(&TokenKind::RightBrace) && !self.is(&TokenKind::Eof) {
-            statements.push(self.statement()?);
+            let start_line = self.current().span.line;
+            match self.statement() {
+                Ok(statement) => statements.push(statement),
+                Err(_) if self.recover => self.recover_statement(true, start_line),
+                Err(error) => return Err(error),
+            }
             self.separators();
         }
-        self.expect(&TokenKind::RightBrace, "expected `}` to end block")?;
+        if !self.recover || !self.is(&TokenKind::Eof) {
+            self.expect(&TokenKind::RightBrace, "expected `}` to end block")?;
+        }
         Ok(statements)
     }
 
@@ -179,9 +221,26 @@ impl Parser {
     }
 
     fn expression(&mut self, min_precedence: u8) -> Result<Expr, Diagnostic> {
+        if self.expression_depth >= 32 {
+            return Err(self.error("expression nesting limit exceeded"));
+        }
+        if self.expression_depth == 0 {
+            self.expression_operators = 0;
+        }
+        self.expression_depth += 1;
+        let result = self.expression_inner(min_precedence);
+        self.expression_depth -= 1;
+        result
+    }
+
+    fn expression_inner(&mut self, min_precedence: u8) -> Result<Expr, Diagnostic> {
         let mut left = self.prefix()?;
         loop {
             if self.take(&TokenKind::LeftBracket) {
+                self.expression_operators += 1;
+                if self.expression_operators > 128 {
+                    return Err(self.error("expression operator limit exceeded"));
+                }
                 let index = self.expression(0)?;
                 self.expect(&TokenKind::RightBracket, "expected `]` after index")?;
                 left = Expr::Index(Box::new(left), Box::new(index));
@@ -201,7 +260,16 @@ impl Parser {
             if precedence < min_precedence {
                 break;
             }
+            self.expression_operators += 1;
+            if self.expression_operators > 128 {
+                return Err(self.error("expression operator limit exceeded"));
+            }
             self.advance();
+            if matches!(self.current().kind, TokenKind::Plus | TokenKind::Minus) {
+                return Err(self.error(
+                    "parenthesize a signed operand after a binary operator, for example 3 + (-2)",
+                ));
+            }
             let right = self.expression(precedence + 1)?;
             left = Expr::Binary(Box::new(left), op, Box::new(right));
         }
@@ -229,7 +297,7 @@ impl Parser {
             }
             TokenKind::Ident(ref name) if name.eq_ignore_ascii_case("NOT") => {
                 self.advance();
-                Ok(Expr::Unary(UnaryOp::Not, Box::new(self.expression(6)?)))
+                Ok(Expr::Unary(UnaryOp::Not, Box::new(self.expression(3)?)))
             }
             TokenKind::Ident(name) => {
                 self.advance();
@@ -353,6 +421,22 @@ impl Parser {
             self.advance();
         }
     }
+    fn recover_statement(&mut self, in_block: bool, start_line: usize) {
+        if self.current().span.line > start_line {
+            return;
+        }
+        while !self.is(&TokenKind::Newline)
+            && !self.is(&TokenKind::Semicolon)
+            && !self.is(&TokenKind::RightBrace)
+            && !self.is(&TokenKind::Eof)
+        {
+            self.advance();
+        }
+        if !in_block && self.is(&TokenKind::RightBrace) {
+            self.advance();
+        }
+    }
+
     fn error(&self, message: &str) -> Diagnostic {
         Diagnostic {
             span: self.current().span,
@@ -370,5 +454,11 @@ impl Parser {
 
 pub fn parse(source: &str) -> Result<Program, Vec<Diagnostic>> {
     let tokens = Lexer::new(source).lex().map_err(|e| vec![e])?;
-    Parser::parse(tokens).map_err(|e| vec![e])
+    Parser::parse(tokens, false).map_err(|e| vec![e])
+}
+
+pub(crate) fn parse_for_inspection(source: &str, cancelled: &dyn Fn() -> bool) -> Option<Program> {
+    let tokens = Lexer::new(source).lex_for_inspection(cancelled).ok()?;
+    let program = Parser::parse(tokens, true).ok()?;
+    (!cancelled()).then_some(program)
 }

@@ -148,7 +148,16 @@ impl<H: Host> Interpreter<H> {
         }
     }
 
+    pub(super) fn poll_stop(&mut self) -> Result<(), RuntimeError> {
+        if self.host.should_stop() {
+            Err(self.error("execution stopped"))
+        } else {
+            Ok(())
+        }
+    }
+
     pub(super) fn tick(&mut self) -> Result<(), RuntimeError> {
+        self.poll_stop()?;
         self.steps += 1;
         if self.steps > self.step_limit {
             Err(self.error("execution step limit exceeded"))

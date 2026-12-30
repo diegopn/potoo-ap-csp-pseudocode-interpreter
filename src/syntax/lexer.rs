@@ -26,13 +26,14 @@ pub(crate) enum TokenKind {
     LessEqual,
     Greater,
     GreaterEqual,
+    Invalid,
     Eof,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct Token {
-    pub(super) kind: TokenKind,
-    pub(super) span: Span,
+    pub(crate) kind: TokenKind,
+    pub(crate) span: Span,
 }
 
 pub(crate) struct Lexer<'a> {
@@ -54,10 +55,50 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    pub(crate) fn lex(mut self) -> Result<Vec<Token>, Diagnostic> {
+    pub(crate) fn lex(self) -> Result<Vec<Token>, Diagnostic> {
+        self.lex_with_regions(|_, _, _| {})
+    }
+
+    pub(crate) fn lex_with_regions(
+        self,
+        region: impl FnMut(std::ops::Range<usize>, bool, bool),
+    ) -> Result<Vec<Token>, Diagnostic> {
+        self.lex_inner(region, |_, _| {}, false, None)
+    }
+
+    pub(crate) fn lex_for_inspection(
+        self,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Vec<Token>, Diagnostic> {
+        self.lex_inner(|_, _, _| {}, |_, _| {}, true, Some(cancelled))
+    }
+
+    pub(crate) fn lex_for_editor(
+        self,
+        lexeme: impl FnMut(std::ops::Range<usize>, bool),
+        cancelled: &dyn Fn() -> bool,
+    ) -> Option<()> {
+        self.lex_inner(|_, _, _| {}, lexeme, true, Some(cancelled))
+            .ok()?;
+        (!cancelled()).then_some(())
+    }
+
+    fn lex_inner(
+        mut self,
+        mut region: impl FnMut(std::ops::Range<usize>, bool, bool),
+        mut lexeme: impl FnMut(std::ops::Range<usize>, bool),
+        recover: bool,
+        cancelled: Option<&dyn Fn() -> bool>,
+    ) -> Result<Vec<Token>, Diagnostic> {
         let mut tokens = Vec::new();
         while let Some(ch) = self.peek() {
             let span = self.span();
+            if cancelled.is_some_and(|check| check()) {
+                return Err(Diagnostic {
+                    span,
+                    message: "inspection cancelled".into(),
+                });
+            }
             match ch {
                 ' ' | '\t' | '\r' => self.skip_horizontal_whitespace(),
                 '\n' => {
@@ -75,9 +116,12 @@ impl<'a> Lexer<'a> {
                     });
                 }
                 '/' if self.peek_next() == Some('/') => {
+                    let start = self.offset;
                     while self.peek().is_some_and(|c| c != '\n') {
+                        self.check_cancelled(cancelled)?;
                         self.advance();
                     }
+                    region(start..self.offset, false, false);
                 }
                 '(' => {
                     self.advance();
@@ -183,7 +227,12 @@ impl<'a> Lexer<'a> {
                         });
                     }
                 }
-                '←' => {
+                c if c
+                    == crate::ASSIGNMENT_OPERATOR
+                        .chars()
+                        .next()
+                        .unwrap_or_default() =>
+                {
                     self.advance();
                     tokens.push(Token {
                         kind: TokenKind::Assign,
@@ -236,9 +285,45 @@ impl<'a> Lexer<'a> {
                         span,
                     });
                 }
-                '"' | '\'' => tokens.push(self.string_token(ch, span)?),
-                c if c.is_ascii_digit() => tokens.push(self.number_token(span)?),
-                c if is_ident_start(c) => tokens.push(self.ident_token(span)),
+                '"' | '\'' => {
+                    let start = self.offset;
+                    let token = self.string_token(ch, span, cancelled);
+                    region(start..self.offset, true, token.is_ok());
+                    tokens.push(match token {
+                        Ok(token) => token,
+                        Err(error) if error.message == "inspection cancelled" => return Err(error),
+                        Err(_) if recover => Token {
+                            kind: TokenKind::Invalid,
+                            span,
+                        },
+                        Err(error) => return Err(error),
+                    });
+                }
+                c if c.is_ascii_digit() => {
+                    let token = match self.number_token(span, cancelled) {
+                        Ok(token) => token,
+                        Err(error) if error.message == "inspection cancelled" => return Err(error),
+                        Err(_) if recover => Token {
+                            kind: TokenKind::Invalid,
+                            span,
+                        },
+                        Err(error) => return Err(error),
+                    };
+                    lexeme(span.offset..self.offset, false);
+                    tokens.push(token);
+                }
+                c if is_ident_start(c) => {
+                    let token = self.ident_token(span, cancelled)?;
+                    lexeme(span.offset..self.offset, true);
+                    tokens.push(token);
+                }
+                _ if recover => {
+                    self.advance();
+                    tokens.push(Token {
+                        kind: TokenKind::Invalid,
+                        span,
+                    });
+                }
                 _ => {
                     return Err(Diagnostic {
                         span,
@@ -255,10 +340,16 @@ impl<'a> Lexer<'a> {
         Ok(tokens)
     }
 
-    fn string_token(&mut self, quote: char, span: Span) -> Result<Token, Diagnostic> {
+    fn string_token(
+        &mut self,
+        quote: char,
+        span: Span,
+        cancelled: Option<&dyn Fn() -> bool>,
+    ) -> Result<Token, Diagnostic> {
         self.advance();
         let mut value = String::new();
         while let Some(ch) = self.peek() {
+            self.check_cancelled(cancelled)?;
             if ch == quote {
                 self.advance();
                 return Ok(Token {
@@ -308,31 +399,54 @@ impl<'a> Lexer<'a> {
         })
     }
 
-    fn number_token(&mut self, span: Span) -> Result<Token, Diagnostic> {
+    fn number_token(
+        &mut self,
+        span: Span,
+        cancelled: Option<&dyn Fn() -> bool>,
+    ) -> Result<Token, Diagnostic> {
         let start = self.at;
         while self.peek().is_some_and(|c| c.is_ascii_digit()) {
+            self.check_cancelled(cancelled)?;
             self.advance();
         }
         if self.peek() == Some('.') && self.peek_next().is_some_and(|c| c.is_ascii_digit()) {
             self.advance();
             while self.peek().is_some_and(|c| c.is_ascii_digit()) {
+                self.check_cancelled(cancelled)?;
                 self.advance();
             }
         }
         let text = &self.source[start..self.at];
-        let number = text.parse().map_err(|_| Diagnostic {
+        if !text.contains('.') && text.parse::<u64>().map_or(true, |n| n >= (1u64 << 53)) {
+            return Err(Diagnostic {
+                span,
+                message: "integer literal is outside the supported exact range".into(),
+            });
+        }
+        let number: f64 = text.parse().map_err(|_| Diagnostic {
             span,
             message: "invalid numeric literal".into(),
         })?;
+        if !number.is_finite() || (number.fract() == 0.0 && number.abs() >= (1u64 << 53) as f64) {
+            return Err(Diagnostic {
+                span,
+                message: "numeric literal is outside the supported range".into(),
+            });
+        }
         Ok(Token {
             kind: TokenKind::Number(number),
             span,
         })
     }
 
-    fn ident_token(&mut self, span: Span) -> Token {
+    fn ident_token(
+        &mut self,
+        span: Span,
+        cancelled: Option<&dyn Fn() -> bool>,
+    ) -> Result<Token, Diagnostic> {
         let start = self.at;
         while self.peek().is_some_and(is_ident_continue) {
+            self.check_cancelled(cancelled)?;
             self.advance();
         }
         let name = self.source[start..self.at].to_owned();
@@ -341,7 +455,17 @@ impl<'a> Lexer<'a> {
         } else {
             TokenKind::Ident(name)
         };
-        Token { kind, span }
+        Ok(Token { kind, span })
+    }
+
+    fn check_cancelled(&self, cancelled: Option<&dyn Fn() -> bool>) -> Result<(), Diagnostic> {
+        if self.offset % 4096 == 0 && cancelled.is_some_and(|check| check()) {
+            return Err(Diagnostic {
+                span: self.span(),
+                message: "inspection cancelled".into(),
+            });
+        }
+        Ok(())
     }
 
     fn skip_horizontal_whitespace(&mut self) {

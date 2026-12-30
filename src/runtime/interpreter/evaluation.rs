@@ -14,18 +14,7 @@ impl<H: Host> Interpreter<H> {
             Expr::Number(n) => Ok(Value::Number(*n)),
             Expr::String(s) => Ok(Value::String(s.clone())),
             Expr::Boolean(b) => Ok(Value::Boolean(*b)),
-            Expr::Variable(name) => {
-                if is_direction_name(name) {
-                    let normalized_name = self
-                        .normalized_names
-                        .get(name)
-                        .map(String::as_str)
-                        .unwrap_or(name);
-                    Ok(Value::String(normalized_name.to_owned()))
-                } else {
-                    self.variable(name, scope)
-                }
-            }
+            Expr::Variable(name) => self.variable(name, scope),
             Expr::List(values) => values
                 .iter()
                 .map(|e| self.evaluate(e, scope))
@@ -33,7 +22,6 @@ impl<H: Host> Interpreter<H> {
                 .map(Value::List),
             Expr::Index(value, index) => {
                 if let Expr::Variable(name) = value.as_ref()
-                    && !is_direction_name(name)
                     && is_side_effect_free(index)
                 {
                     let len = match self.variable_ref(name, scope) {
@@ -100,11 +88,14 @@ impl<H: Host> Interpreter<H> {
                 if lo > hi {
                     return Err(self.error("RANDOM lower bound exceeds upper bound"));
                 }
-                Ok(Value::Number(
-                    self.host
-                        .random_integer(lo, hi)
-                        .map_err(|e| self.error(&e))? as f64,
-                ))
+                let value = self
+                    .host
+                    .random_integer(lo, hi)
+                    .map_err(|e| self.error(&e))?;
+                if value < lo || value > hi || value.unsigned_abs() >= (1u64 << 53) {
+                    return Err(self.error("RANDOM result is outside the supported integer range"));
+                }
+                Ok(Value::Number(value as f64))
             }
             Some("LENGTH") => {
                 self.arity(name, args, 1)?;
@@ -114,7 +105,11 @@ impl<H: Host> Interpreter<H> {
             Some(kind @ ("APPEND" | "INSERT" | "REMOVE")) => self.mutate_list(kind, args, scope),
             Some("CAN_MOVE") => {
                 self.arity(name, args, 1)?;
-                let direction = Self::direction(self.evaluate(&args[0], scope)?)?;
+                let value = match &args[0] {
+                    Expr::Variable(name) if is_direction_name(name) => Value::String(name.clone()),
+                    expression => self.evaluate(expression, scope)?,
+                };
+                let direction = Self::direction(value)?;
                 let robot = match self.host.robot() {
                     Some(robot) => robot,
                     None => {
@@ -140,6 +135,7 @@ impl<H: Host> Interpreter<H> {
                     "MOVE_FORWARD" => {
                         if !robot.move_forward() {
                             self.terminated_by_robot = true;
+                            return Err(self.error("robot movement blocked"));
                         }
                     }
                     "ROTATE_LEFT" => robot.rotate_left(),
@@ -157,6 +153,9 @@ impl<H: Host> Interpreter<H> {
                     return Err(self.error(&format!("unknown procedure `{name}`")));
                 };
                 self.arity(name, args, procedure.parameters.len())?;
+                if self.call_depth >= 32 {
+                    return Err(self.error("procedure call depth limit exceeded"));
+                }
                 let mut local = HashMap::new();
                 for (param, arg) in procedure.parameters.iter().zip(args) {
                     let key = self
@@ -168,7 +167,10 @@ impl<H: Host> Interpreter<H> {
                     local.insert(key, self.evaluate(arg, scope)?);
                 }
                 let mut procedure_scope = Scope { local: Some(local) };
-                match self.execute_block(&procedure.body, &mut procedure_scope)? {
+                self.call_depth += 1;
+                let flow = self.execute_block(&procedure.body, &mut procedure_scope);
+                self.call_depth -= 1;
+                match flow? {
                     Flow::Return(value) => Ok(value),
                     Flow::Continue => Ok(Value::Null),
                     Flow::Terminate => Ok(Value::Null),
@@ -189,74 +191,42 @@ impl<H: Host> Interpreter<H> {
         let Expr::Variable(name) = &args[0] else {
             return Err(self.error("list operation requires a list variable as its first argument"));
         };
-        let can_mutate_in_place = match kind {
-            "APPEND" => is_side_effect_free(&args[1]),
-            "INSERT" => is_side_effect_free(&args[1]) && is_side_effect_free(&args[2]),
-            "REMOVE" => is_side_effect_free(&args[1]),
-            _ => false,
-        };
-        if can_mutate_in_place {
-            let len = match self.variable_ref(name, scope) {
-                Some(Value::List(items)) => items.len(),
-                Some(_) => return Err(self.error("list operation requires a list")),
-                None => return Err(self.error(&format!("unknown variable `{name}`"))),
-            };
-            match kind {
-                "APPEND" => {
-                    let item = self.evaluate(&args[1], scope)?;
-                    self.list_mut(name, scope)
-                        .expect("a side-effect-free append target remains a list")
-                        .push(item);
-                }
-                "INSERT" => {
-                    let position = Self::list_index(self.evaluate(&args[1], scope)?)?;
-                    let item = self.evaluate(&args[2], scope)?;
-                    let slot = checked_index(position, len)?;
-                    self.list_mut(name, scope)
-                        .expect("a side-effect-free insertion target remains a list")
-                        .insert(slot, item);
-                }
-                "REMOVE" => {
-                    let position = Self::list_index(self.evaluate(&args[1], scope)?)?;
-                    let slot = checked_index(position, len)?;
-                    self.list_mut(name, scope)
-                        .expect("a side-effect-free removal target remains a list")
-                        .remove(slot);
-                }
-                _ => unreachable!(),
-            }
-            return Ok(Value::Null);
+        // Evaluate arguments before mutating the current list. A nested call may
+        // change that same variable.
+        if !matches!(self.variable_ref(name, scope), Some(Value::List(_))) {
+            return Err(self.error("list operation requires a list variable"));
         }
-        let mut value = self.variable(name, scope)?;
-        let Value::List(items) = &mut value else {
-            return Err(self.error("list operation requires a list"));
+        let position = if kind != "APPEND" {
+            Some(Self::list_index(self.evaluate(&args[1], scope)?)?)
+        } else {
+            None
         };
+        let item = match kind {
+            "APPEND" => Some(self.evaluate(&args[1], scope)?),
+            "INSERT" => Some(self.evaluate(&args[2], scope)?),
+            _ => None,
+        };
+        let len = match self.variable_ref(name, scope) {
+            Some(Value::List(items)) => items.len(),
+            _ => return Err(self.error("list operation requires a list variable")),
+        };
+        let slot = position
+            .map(|position| checked_index(position, len))
+            .transpose()?;
+        let items = self.list_mut(name, scope).expect("list was checked above");
         match kind {
-            "APPEND" => {
-                let item = self.evaluate(&args[1], scope)?;
-                items.push(item);
-            }
-            "INSERT" => {
-                let position = Self::list_index(self.evaluate(&args[1], scope)?)?;
-                let item = self.evaluate(&args[2], scope)?;
-                let slot = checked_index(position, items.len())?;
-                items.insert(slot, item);
-            }
+            "APPEND" => items.push(item.expect("append value")),
+            "INSERT" => items.insert(slot.expect("insert index"), item.expect("insert value")),
             "REMOVE" => {
-                let position = Self::list_index(self.evaluate(&args[1], scope)?)?;
-                let slot = checked_index(position, items.len())?;
-                items.remove(slot);
+                items.remove(slot.expect("remove index"));
             }
             _ => unreachable!(),
         }
-        self.assign(name, value, scope);
         Ok(Value::Null)
     }
 
     fn list_length(&mut self, expression: &Expr, scope: &mut Scope) -> Result<usize, RuntimeError> {
-        if let Expr::Variable(name) = expression
-            && !is_direction_name(name)
-        {
+        if let Expr::Variable(name) = expression {
             return match self.variable_ref(name, scope) {
                 Some(Value::List(items)) => Ok(items.len()),
                 Some(_) => Err(self.error("LENGTH requires a list")),
@@ -269,21 +239,33 @@ impl<H: Host> Interpreter<H> {
         }
     }
 
+    fn checked_arithmetic(&self, a: f64, b: f64, result: f64) -> Result<Value, RuntimeError> {
+        if !result.is_finite()
+            || (a.fract() == 0.0 && b.fract() == 0.0 && result.abs() >= (1u64 << 53) as f64)
+        {
+            return Err(self.error("arithmetic result is outside the supported numeric range"));
+        }
+        Ok(Value::Number(result))
+    }
+
     fn binary(&self, left: Value, op: BinaryOp, right: Value) -> Result<Value, RuntimeError> {
         use BinaryOp::*;
         match op {
             Equal => Ok(Value::Boolean(left == right)),
             NotEqual => Ok(Value::Boolean(left != right)),
             Add => match (left, right) {
-                (Value::Number(a), Value::Number(b)) => Ok(Value::Number(a + b)),
+                (Value::Number(a), Value::Number(b)) => self.checked_arithmetic(a, b, a + b),
                 (Value::String(mut a), Value::String(b)) => {
                     a.push_str(&b);
                     Ok(Value::String(a))
                 }
                 _ => Err(self.error("`+` requires two numbers or two strings")),
             },
-            Subtract => Ok(Value::Number(Self::number(left)? - Self::number(right)?)),
-            Multiply => Ok(Value::Number(Self::number(left)? * Self::number(right)?)),
+            Subtract | Multiply => {
+                let a = Self::number(left)?;
+                let b = Self::number(right)?;
+                self.checked_arithmetic(a, b, if matches!(op, Subtract) { a - b } else { a * b })
+            }
             Divide => {
                 let divisor = Self::number(right)?;
                 if divisor == 0.0 {
@@ -334,21 +316,7 @@ impl<H: Host> Interpreter<H> {
 }
 
 fn builtin_name(name: &str) -> Option<&'static str> {
-    [
-        "DISPLAY",
-        "INPUT",
-        "RANDOM",
-        "LENGTH",
-        "APPEND",
-        "INSERT",
-        "REMOVE",
-        "CAN_MOVE",
-        "MOVE_FORWARD",
-        "ROTATE_LEFT",
-        "ROTATE_RIGHT",
-    ]
-    .into_iter()
-    .find(|builtin| name.eq_ignore_ascii_case(builtin))
+    crate::language_info::builtin(name).map(|(builtin, _)| builtin)
 }
 
 fn is_direction_name(name: &str) -> bool {

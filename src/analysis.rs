@@ -41,10 +41,11 @@ fn check_statements(
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for statement in statements {
-        let statement = match statement {
-            Stmt::Located(_, statement) => statement.as_ref(),
-            statement => statement,
+        let (statement, span) = match statement {
+            Stmt::Located(span, statement) => (statement.as_ref(), *span),
+            statement => (statement, Span::default()),
         };
+        let first_diagnostic = diagnostics.len();
         match statement {
             Stmt::Located(_, _) => {
                 unreachable!("located statements are unwrapped before checking")
@@ -85,6 +86,11 @@ fn check_statements(
                     });
                 }
                 check_expression(expression, program, diagnostics);
+            }
+        }
+        for diagnostic in &mut diagnostics[first_diagnostic..] {
+            if diagnostic.span == Span::default() {
+                diagnostic.span = span;
             }
         }
     }
@@ -138,19 +144,5 @@ fn check_expression(expression: &Expr, program: &Program, diagnostics: &mut Vec<
 }
 
 fn builtin_arity(name: &str) -> Option<usize> {
-    [
-        ("DISPLAY", 1),
-        ("LENGTH", 1),
-        ("CAN_MOVE", 1),
-        ("INPUT", 0),
-        ("MOVE_FORWARD", 0),
-        ("ROTATE_LEFT", 0),
-        ("ROTATE_RIGHT", 0),
-        ("RANDOM", 2),
-        ("APPEND", 2),
-        ("REMOVE", 2),
-        ("INSERT", 3),
-    ]
-    .into_iter()
-    .find_map(|(builtin, arity)| name.eq_ignore_ascii_case(builtin).then_some(arity))
+    crate::language_info::builtin(name).map(|(_, arity)| arity)
 }
