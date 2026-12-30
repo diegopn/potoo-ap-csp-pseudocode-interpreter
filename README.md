@@ -78,7 +78,7 @@ The example displays `Hello, AP CSP!`. The runner reads one UTF-8 source file, r
 
 ## Install a prebuilt runner
 
-The release workflow is configured to publish native v0.4.0 packages for Linux x86_64 GNU, Windows x86_64 MSVC, Intel macOS x86_64, and Apple silicon macOS arm64. After publication, download your system's archive and `SHA256SUMS` from the [GitHub Releases page](https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter/releases). Each archive contains `potoo-ap-csp` (or `potoo-ap-csp.exe` on Windows) and the repository license. Run the commands below from the folder containing both downloads.
+The release workflow is configured to publish native v0.4.0 packages for Linux x86_64 GNU and Windows x86_64 MSVC. After publication, download your system's archive and `SHA256SUMS` from the [GitHub Releases page](https://github.com/diegopn/potoo-ap-csp-pseudocode-interpreter/releases). Each archive contains `potoo-ap-csp` (or `potoo-ap-csp.exe` on Windows) and the repository license. Run the commands below from the folder containing both downloads.
 
 ### Linux x86_64 GNU
 
