@@ -1,14 +1,35 @@
 //! Interpreter for the College Board's 2026 AP CSP exam-reference pseudocode.
 
+/// Canonical assignment operator.
+pub const ASSIGNMENT_OPERATOR: &str = "←";
+
 mod analysis;
 mod ast;
+mod call;
+mod constant_conditions;
 mod diagnostic;
+mod editor;
+mod editor_analysis;
+mod editor_expression;
+mod editor_tokens;
+mod inspection;
+mod language_info;
 mod runtime;
 mod syntax;
 
 pub use analysis::{CheckedProgram, check};
 pub use ast::Program;
+pub use call::call_at;
+pub use constant_conditions::{ConstantCondition, constant_conditions};
 pub use diagnostic::{Diagnostic, Span};
+pub use editor::{SourceRegion, SourceRegionKind, editor_regions};
+pub use editor_analysis::{
+    EditorCall, EditorConstruct, EditorDimension, EditorLine, EditorSymbol, editor_analysis,
+};
+pub use editor_expression::{EditorExpression, editor_expression};
+pub use editor_tokens::{EditorToken, EditorTokenKind, editor_tokens};
+pub use inspection::{SourceConstruct, SourceInspection, SourceLineInfo, inspect_source};
+pub use language_info::{BUILTINS, LANGUAGE_KEYWORDS};
 pub use runtime::{Direction, Execution, Host, Interpreter, RobotGrid, RuntimeError, Value};
 #[cfg(test)]
 pub(crate) use syntax::Lexer;

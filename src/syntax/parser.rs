@@ -12,10 +12,11 @@ struct Parser {
     expression_operators: usize,
     block_depth: usize,
     normalized_names: HashMap<String, String>,
+    recover: bool,
 }
 
 impl Parser {
-    fn parse(tokens: Vec<Token>) -> Result<Program, Diagnostic> {
+    fn parse(tokens: Vec<Token>, recover: bool) -> Result<Program, Diagnostic> {
         let mut parser = Self {
             tokens,
             at: 0,
@@ -23,23 +24,34 @@ impl Parser {
             expression_operators: 0,
             block_depth: 0,
             normalized_names: HashMap::new(),
+            recover,
         };
         let mut procedures = HashMap::new();
         let mut statements = Vec::new();
         parser.separators();
         while !parser.is(&TokenKind::Eof) {
+            let start_line = parser.current().span.line;
             if parser.word("PROCEDURE") {
-                let procedure = parser.procedure()?;
-                let key = parser
-                    .normalized_names
-                    .get(&procedure.name)
-                    .cloned()
-                    .unwrap_or_else(|| procedure.name.to_ascii_lowercase());
-                if procedures.insert(key, Arc::new(procedure)).is_some() {
-                    return Err(parser.error("procedure is declared more than once"));
+                match parser.procedure() {
+                    Ok(procedure) => {
+                        let key = parser
+                            .normalized_names
+                            .get(&procedure.name)
+                            .cloned()
+                            .unwrap_or_else(|| procedure.name.to_ascii_lowercase());
+                        if procedures.insert(key, Arc::new(procedure)).is_some() && !recover {
+                            return Err(parser.error("procedure is declared more than once"));
+                        }
+                    }
+                    Err(_) if recover => parser.recover_statement(false, start_line),
+                    Err(error) => return Err(error),
                 }
             } else {
-                statements.push(parser.statement()?);
+                match parser.statement() {
+                    Ok(statement) => statements.push(statement),
+                    Err(_) if recover => parser.recover_statement(false, start_line),
+                    Err(error) => return Err(error),
+                }
             }
             parser.separators();
         }
@@ -52,6 +64,7 @@ impl Parser {
     }
 
     fn procedure(&mut self) -> Result<Procedure, Diagnostic> {
+        let span = self.current().span;
         self.expect_word("PROCEDURE")?;
         let name = self.identifier()?;
         self.expect(&TokenKind::LeftParen, "expected `(` after procedure name")?;
@@ -70,6 +83,7 @@ impl Parser {
         )?;
         let body = self.block()?;
         Ok(Procedure {
+            span,
             name,
             parameters,
             body,
@@ -185,10 +199,17 @@ impl Parser {
         let mut statements = Vec::new();
         self.separators();
         while !self.is(&TokenKind::RightBrace) && !self.is(&TokenKind::Eof) {
-            statements.push(self.statement()?);
+            let start_line = self.current().span.line;
+            match self.statement() {
+                Ok(statement) => statements.push(statement),
+                Err(_) if self.recover => self.recover_statement(true, start_line),
+                Err(error) => return Err(error),
+            }
             self.separators();
         }
-        self.expect(&TokenKind::RightBrace, "expected `}` to end block")?;
+        if !self.recover || !self.is(&TokenKind::Eof) {
+            self.expect(&TokenKind::RightBrace, "expected `}` to end block")?;
+        }
         Ok(statements)
     }
 
@@ -244,6 +265,11 @@ impl Parser {
                 return Err(self.error("expression operator limit exceeded"));
             }
             self.advance();
+            if matches!(self.current().kind, TokenKind::Plus | TokenKind::Minus) {
+                return Err(self.error(
+                    "parenthesize a signed operand after a binary operator, for example 3 + (-2)",
+                ));
+            }
             let right = self.expression(precedence + 1)?;
             left = Expr::Binary(Box::new(left), op, Box::new(right));
         }
@@ -395,6 +421,22 @@ impl Parser {
             self.advance();
         }
     }
+    fn recover_statement(&mut self, in_block: bool, start_line: usize) {
+        if self.current().span.line > start_line {
+            return;
+        }
+        while !self.is(&TokenKind::Newline)
+            && !self.is(&TokenKind::Semicolon)
+            && !self.is(&TokenKind::RightBrace)
+            && !self.is(&TokenKind::Eof)
+        {
+            self.advance();
+        }
+        if !in_block && self.is(&TokenKind::RightBrace) {
+            self.advance();
+        }
+    }
+
     fn error(&self, message: &str) -> Diagnostic {
         Diagnostic {
             span: self.current().span,
@@ -412,5 +454,11 @@ impl Parser {
 
 pub fn parse(source: &str) -> Result<Program, Vec<Diagnostic>> {
     let tokens = Lexer::new(source).lex().map_err(|e| vec![e])?;
-    Parser::parse(tokens).map_err(|e| vec![e])
+    Parser::parse(tokens, false).map_err(|e| vec![e])
+}
+
+pub(crate) fn parse_for_inspection(source: &str, cancelled: &dyn Fn() -> bool) -> Option<Program> {
+    let tokens = Lexer::new(source).lex_for_inspection(cancelled).ok()?;
+    let program = Parser::parse(tokens, true).ok()?;
+    (!cancelled()).then_some(program)
 }

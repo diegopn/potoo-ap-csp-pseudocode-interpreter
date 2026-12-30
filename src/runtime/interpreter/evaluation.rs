@@ -316,21 +316,7 @@ impl<H: Host> Interpreter<H> {
 }
 
 fn builtin_name(name: &str) -> Option<&'static str> {
-    [
-        "DISPLAY",
-        "INPUT",
-        "RANDOM",
-        "LENGTH",
-        "APPEND",
-        "INSERT",
-        "REMOVE",
-        "CAN_MOVE",
-        "MOVE_FORWARD",
-        "ROTATE_LEFT",
-        "ROTATE_RIGHT",
-    ]
-    .into_iter()
-    .find(|builtin| name.eq_ignore_ascii_case(builtin))
+    crate::language_info::builtin(name).map(|(builtin, _)| builtin)
 }
 
 fn is_direction_name(name: &str) -> bool {

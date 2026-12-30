@@ -144,19 +144,5 @@ fn check_expression(expression: &Expr, program: &Program, diagnostics: &mut Vec<
 }
 
 fn builtin_arity(name: &str) -> Option<usize> {
-    [
-        ("DISPLAY", 1),
-        ("LENGTH", 1),
-        ("CAN_MOVE", 1),
-        ("INPUT", 0),
-        ("MOVE_FORWARD", 0),
-        ("ROTATE_LEFT", 0),
-        ("ROTATE_RIGHT", 0),
-        ("RANDOM", 2),
-        ("APPEND", 2),
-        ("REMOVE", 2),
-        ("INSERT", 3),
-    ]
-    .into_iter()
-    .find_map(|(builtin, arity)| name.eq_ignore_ascii_case(builtin).then_some(arity))
+    crate::language_info::builtin(name).map(|(_, arity)| arity)
 }

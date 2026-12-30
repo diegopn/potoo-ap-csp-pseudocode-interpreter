@@ -12,6 +12,7 @@ pub struct Program {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Procedure {
+    pub(crate) span: Span,
     pub(crate) name: String,
     pub(crate) parameters: Vec<String>,
     pub(crate) body: Vec<Stmt>,
@@ -80,4 +81,60 @@ pub(crate) enum BinaryOp {
     GreaterEqual,
     And,
     Or,
+}
+
+impl Program {
+    /// Names declared by assignments, loops and procedures, including local parameters.
+    pub fn declared_identifiers(&self) -> Vec<String> {
+        use std::collections::BTreeSet;
+
+        fn collect(statements: &[Stmt], names: &mut BTreeSet<String>) {
+            for statement in statements {
+                match statement {
+                    Stmt::Located(_, statement) => collect(std::slice::from_ref(statement), names),
+                    Stmt::Assign { name, .. } => {
+                        names.insert(name.clone());
+                    }
+                    Stmt::If {
+                        then_body,
+                        else_body,
+                        ..
+                    } => {
+                        collect(then_body, names);
+                        collect(else_body, names);
+                    }
+                    Stmt::RepeatTimes { body, .. } | Stmt::RepeatUntil { body, .. } => {
+                        collect(body, names);
+                    }
+                    Stmt::ForEach { item, body, .. } => {
+                        names.insert(item.clone());
+                        collect(body, names);
+                    }
+                    Stmt::Expression(_) | Stmt::Return(_) => {}
+                }
+            }
+        }
+
+        let mut names = BTreeSet::new();
+        collect(&self.statements, &mut names);
+        for procedure in self.procedures.values() {
+            names.insert(procedure.name.clone());
+            names.extend(procedure.parameters.iter().cloned());
+            collect(&procedure.body, &mut names);
+        }
+        names.into_iter().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn declared_identifiers_include_nested_targets_and_parameters() {
+        let source = "PROCEDURE soma(valor) { RETURN valor }\nlista ← [1]\nFOR EACH item IN lista { total ← item }";
+        let program = crate::parse(source).unwrap();
+        assert_eq!(
+            program.declared_identifiers(),
+            ["item", "lista", "soma", "total", "valor"]
+        );
+    }
 }

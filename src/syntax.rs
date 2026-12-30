@@ -1,6 +1,6 @@
 mod lexer;
 mod parser;
 
-#[cfg(test)]
-pub(crate) use lexer::Lexer;
+pub(crate) use lexer::{Lexer, TokenKind};
 pub use parser::parse;
+pub(crate) use parser::parse_for_inspection;
