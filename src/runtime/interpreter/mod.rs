@@ -107,9 +107,12 @@ impl<H: Host> Interpreter<H> {
         };
         if self.host.observes_lines() {
             if let Some(location) = location {
-                let mut variables = self.globals.clone();
-                if let Some(local) = &scope.local {
-                    variables.extend(local.clone());
+                let mut variables = HashMap::new();
+                if self.host.captures_variables() {
+                    variables.clone_from(&self.globals);
+                    if let Some(local) = &scope.local {
+                        variables.extend(local.clone());
+                    }
                 }
                 self.host
                     .on_line(location.line, location.column, &variables)

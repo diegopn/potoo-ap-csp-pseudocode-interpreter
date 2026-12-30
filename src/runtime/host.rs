@@ -38,8 +38,15 @@ pub trait Host {
         true
     }
 
-    /// Called before each source statement with its one-based location and visible variables
-    /// when `observes_lines` returns `true`.
+    /// Whether line events include a copy of visible variables.
+    ///
+    /// Return false for position-only events. The default preserves existing hosts.
+    fn captures_variables(&self) -> bool {
+        true
+    }
+
+    /// Called before each source statement when `observes_lines` is true.
+    /// Variables are empty when `captures_variables` is false.
     fn on_line(
         &mut self,
         _line: usize,
