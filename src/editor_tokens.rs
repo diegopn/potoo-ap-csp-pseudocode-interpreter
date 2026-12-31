@@ -15,8 +15,6 @@ pub enum EditorTokenKind {
 /// Returns lexer tokens, including identifiers not in the language catalog.
 /// Open strings and comments are excluded. Cancellation discards partial results.
 pub fn editor_tokens(source: &str, cancelled: &dyn Fn() -> bool) -> Option<Vec<EditorToken>> {
-    let mut catalog: Vec<_> = crate::LANGUAGE_KEYWORDS.iter().copied().collect();
-    catalog.sort_unstable_by_key(|word| std::cmp::Reverse(word.len()));
     let mut result = Vec::new();
     let mut base = 0;
     for line in source.split('\n') {
@@ -24,62 +22,60 @@ pub fn editor_tokens(source: &str, cancelled: &dyn Fn() -> bool) -> Option<Vec<E
             return None;
         }
 
-        let mut lexemes = Vec::new();
-        let collect = |range, word| lexemes.push((range, word));
-        crate::syntax::Lexer::new(line).lex_for_editor(collect, cancelled)?;
-        let bytes: Vec<_> = line
-            .char_indices()
-            .map(|(byte, _)| byte)
-            .chain(std::iter::once(line.len()))
-            .collect();
-        let mut consumed = 0;
-        for (range, word) in lexemes {
-            if range.start < consumed {
-                continue;
-            }
+        let ascii = line.is_ascii();
+        let (mut character_cursor, mut byte_cursor) = (0, 0);
+        let mut interrupted = false;
+        let collect = |range: std::ops::Range<usize>, word: bool| {
             if cancelled() {
-                return None;
+                interrupted = true;
+                return;
             }
-            let start = range.start;
-            let mut end = range.end;
             let kind = if !word {
                 EditorTokenKind::Number
             } else {
-                let start_byte = bytes[start];
-                let end_byte = bytes[end];
-                let matched = catalog.iter().find_map(|keyword| {
-                    let candidate_end = start_byte.checked_add(keyword.len())?;
-                    let candidate = line.get(start_byte..candidate_end)?;
-                    if candidate_end < end_byte || !candidate.eq_ignore_ascii_case(keyword) {
-                        return None;
-                    }
-                    if keyword
-                        .as_bytes()
-                        .last()
-                        .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
-                        && line
-                            .as_bytes()
-                            .get(candidate_end)
-                            .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
-                    {
-                        return None;
-                    }
-                    Some(start + keyword.chars().count())
-                });
-                if let Some(keyword_end) = matched {
-                    end = keyword_end;
+                let start_byte = if ascii {
+                    range.start
+                } else {
+                    let Some(distance) = range.start.checked_sub(character_cursor) else {
+                        interrupted = true;
+                        return;
+                    };
+                    let Some((offset, _)) = line[byte_cursor..].char_indices().nth(distance) else {
+                        interrupted = true;
+                        return;
+                    };
+                    byte_cursor += offset;
+                    character_cursor = range.start;
+                    byte_cursor
+                };
+                // Native identifiers and the keyword catalog contain ASCII words.
+                let Some(word) = line.get(start_byte..start_byte + range.len()) else {
+                    interrupted = true;
+                    return;
+                };
+                if crate::LANGUAGE_KEYWORDS
+                    .iter()
+                    .any(|keyword| word.eq_ignore_ascii_case(keyword))
+                {
                     EditorTokenKind::Keyword
                 } else {
                     EditorTokenKind::Identifier
                 }
             };
-            consumed = end;
             result.push(EditorToken {
-                range: base + start..base + end,
+                range: base + range.start..base + range.end,
                 kind,
             });
+        };
+        crate::syntax::Lexer::new(line).lex_for_editor(collect, cancelled)?;
+        if interrupted {
+            return None;
         }
-        base += line.chars().count() + 1;
+        base += if ascii {
+            line.len()
+        } else {
+            line.chars().count()
+        } + 1;
     }
     (!cancelled()).then_some(result)
 }

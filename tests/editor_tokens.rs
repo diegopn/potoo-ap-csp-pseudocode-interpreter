@@ -49,3 +49,24 @@ fn cancellation_discards_partial_tokens_and_open_literals_are_not_code() {
     assert_eq!(tokens.len(), 1);
     assert_eq!(tokens[0].kind, K::Identifier);
 }
+
+#[test]
+fn catalog_words_match_without_consuming_identifier_suffixes() {
+    for keyword in potoo_ap_csp_pseudocode_interpreter::LANGUAGE_KEYWORDS {
+        assert!(
+            keyword.is_ascii()
+                && keyword
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        );
+        let source = format!(
+            "// é🧮\n{} {}_suffix",
+            keyword.to_ascii_lowercase(),
+            keyword
+        );
+        let tokens = editor_tokens(&source, &|| false).unwrap();
+        assert_eq!(tokens.len(), 2, "{keyword}");
+        assert_eq!(tokens[0].kind, K::Keyword, "{keyword}");
+        assert_eq!(tokens[1].kind, K::Identifier, "{keyword}");
+    }
+}

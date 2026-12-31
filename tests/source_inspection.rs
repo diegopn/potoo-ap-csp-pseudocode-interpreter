@@ -56,3 +56,9 @@ fn cancellation_does_not_return_partial_facts() {
     });
     assert!(info.is_none());
 }
+
+#[test]
+fn repeated_targets_are_listed_once_in_sorted_order() {
+    let program = parse("z ← 1\nx ← 2\nz ← 3\nPROCEDURE f(a) { x ← a }\n").unwrap();
+    assert_eq!(program.declared_identifiers(), ["a", "f", "x", "z"]);
+}

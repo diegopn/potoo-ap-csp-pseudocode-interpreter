@@ -46,15 +46,15 @@ impl<H: Host> Interpreter<H> {
                 let value = self.evaluate(value, scope)?;
                 match op {
                     UnaryOp::Negate => Ok(Value::Number(-Self::number(value)?)),
-                    UnaryOp::Not => Ok(Value::Boolean(!Self::boolean(value)?)),
+                    UnaryOp::Not => Ok(Value::Boolean(!Self::boolean(&value)?)),
                 }
             }
             Expr::Binary(left, op, right) => {
                 let left = self.evaluate(left, scope)?;
-                if matches!(op, BinaryOp::And) && !Self::boolean(left.clone())? {
+                if matches!(op, BinaryOp::And) && !Self::boolean(&left)? {
                     return Ok(Value::Boolean(false));
                 }
-                if matches!(op, BinaryOp::Or) && Self::boolean(left.clone())? {
+                if matches!(op, BinaryOp::Or) && Self::boolean(&left)? {
                     return Ok(Value::Boolean(true));
                 }
                 let right = self.evaluate(right, scope)?;
@@ -306,10 +306,10 @@ impl<H: Host> Interpreter<H> {
                 Ok(Value::Boolean(result))
             }
             And => Ok(Value::Boolean(
-                Self::boolean(left)? && Self::boolean(right)?,
+                Self::boolean(&left)? && Self::boolean(&right)?,
             )),
             Or => Ok(Value::Boolean(
-                Self::boolean(left)? || Self::boolean(right)?,
+                Self::boolean(&left)? || Self::boolean(&right)?,
             )),
         }
     }

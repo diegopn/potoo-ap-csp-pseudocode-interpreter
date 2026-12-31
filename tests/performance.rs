@@ -340,3 +340,58 @@ fn indexed_assignments_mutate_large_lists_in_place() {
         "500 indexed assignments in a 10,000-element list allocated {allocated_bytes} bytes"
     );
 }
+
+#[test]
+fn editor_tokens_do_not_allocate_an_offset_for_every_character() {
+    let _guard = serial_test();
+    let source = format!("{}IF TRUE", " ".repeat(2 * 1024 * 1024));
+    ALLOCATED_BYTES.store(0, Ordering::Relaxed);
+    TRACK_ALLOCATIONS.store(true, Ordering::Relaxed);
+    let tokens = potoo_ap_csp_pseudocode_interpreter::editor_tokens(&source, &|| false);
+    TRACK_ALLOCATIONS.store(false, Ordering::Relaxed);
+
+    let tokens = tokens.expect("tokenization should complete");
+    assert_eq!(tokens.len(), 2);
+    assert_eq!(tokens[0].range.start, 2 * 1024 * 1024);
+    let allocated = ALLOCATED_BYTES.load(Ordering::Relaxed);
+    assert!(
+        allocated < 1024 * 1024,
+        "editor tokenization allocated {allocated} bytes"
+    );
+}
+
+#[test]
+fn repeated_targets_do_not_allocate_a_name_per_statement() {
+    let _guard = serial_test();
+    let source = "counter ← counter + 1\n".repeat(20_000);
+    let program = parse(&source).unwrap();
+    ALLOCATION_COUNT.store(0, Ordering::Relaxed);
+    TRACK_ALLOCATIONS.store(true, Ordering::Relaxed);
+    let names = program.declared_identifiers();
+    TRACK_ALLOCATIONS.store(false, Ordering::Relaxed);
+    assert_eq!(names, ["counter"]);
+    assert!(ALLOCATION_COUNT.load(Ordering::Relaxed) < 100);
+}
+
+#[test]
+fn invalid_boolean_does_not_copy_a_large_list() {
+    let _guard = serial_test();
+    let values = std::iter::repeat_n("1", 10_000)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let source = format!("flag ← [{values}] AND TRUE");
+    let program = check(parse(&source).unwrap()).unwrap();
+    let mut interpreter = Interpreter::new(QuietHost);
+
+    ALLOCATED_BYTES.store(0, Ordering::Relaxed);
+    TRACK_ALLOCATIONS.store(true, Ordering::Relaxed);
+    let result = interpreter.run(&program);
+    TRACK_ALLOCATIONS.store(false, Ordering::Relaxed);
+    let allocated = ALLOCATED_BYTES.load(Ordering::Relaxed);
+    assert_eq!(result.err().unwrap().message, "expected a Boolean");
+    eprintln!("invalid boolean allocations: {allocated} bytes");
+    assert!(
+        allocated < 1_200_000,
+        "invalid boolean allocated {allocated} bytes"
+    );
+}
