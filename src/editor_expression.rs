@@ -37,21 +37,24 @@ fn statement_at<'a>(statements: &'a [Stmt], line: usize, column: usize) -> Optio
 }
 
 fn integer_range(text: &str) -> Option<std::ops::Range<usize>> {
-    let offsets: Vec<_> = text
-        .char_indices()
-        .map(|(byte, _)| byte)
-        .chain(std::iter::once(text.len()))
-        .collect();
     let tokens = Lexer::new(text)
         .lex_for_inspection(&|| false)
         .ok()?
         .into_iter()
         .map(|token| (token.span.column, matches!(token.kind, T::Number(_))));
+    let mut characters = text.char_indices();
+    let mut consumed = 0;
     for (column, is_number) in tokens {
         if !is_number {
             continue;
         }
-        let start = *offsets.get(column.checked_sub(1)?)?;
+        let index = column.checked_sub(1)?;
+        if index < consumed {
+            characters = text.char_indices();
+            consumed = 0;
+        }
+        let start = characters.nth(index - consumed)?.0;
+        consumed = index + 1;
         let end = start
             + text
                 .as_bytes()
@@ -209,5 +212,8 @@ mod integer_range_tests {
         let start = text.find("12").unwrap();
         assert_eq!(integer_range(text), Some(start..start + 2));
         assert_eq!(integer_range("'12' + 3.0"), None);
+        let text = "1.0 + 2.5 + '🙂' + 42";
+        let start = text.find("42").unwrap();
+        assert_eq!(integer_range(text), Some(start..start + 2));
     }
 }

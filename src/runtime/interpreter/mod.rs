@@ -151,7 +151,7 @@ impl<H: Host> Interpreter<H> {
                 then_body,
                 else_body,
             } => {
-                if Self::boolean(self.evaluate(condition, scope)?)? {
+                if Self::boolean(&self.evaluate(condition, scope)?)? {
                     self.execute_block(then_body, scope)
                 } else {
                     self.execute_block(else_body, scope)
@@ -172,7 +172,7 @@ impl<H: Host> Interpreter<H> {
                 Ok(Flow::Continue)
             }
             Stmt::RepeatUntil { condition, body } => {
-                while !Self::boolean(self.evaluate(condition, scope)?)? {
+                while !Self::boolean(&self.evaluate(condition, scope)?)? {
                     self.tick()?;
                     match self.execute_block(body, scope)? {
                         Flow::Continue => {}

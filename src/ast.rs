@@ -88,12 +88,12 @@ impl Program {
     pub fn declared_identifiers(&self) -> Vec<String> {
         use std::collections::BTreeSet;
 
-        fn collect(statements: &[Stmt], names: &mut BTreeSet<String>) {
+        fn collect<'a>(statements: &'a [Stmt], names: &mut BTreeSet<&'a str>) {
             for statement in statements {
                 match statement {
                     Stmt::Located(_, statement) => collect(std::slice::from_ref(statement), names),
                     Stmt::Assign { name, .. } => {
-                        names.insert(name.clone());
+                        names.insert(name.as_str());
                     }
                     Stmt::If {
                         then_body,
@@ -107,7 +107,7 @@ impl Program {
                         collect(body, names);
                     }
                     Stmt::ForEach { item, body, .. } => {
-                        names.insert(item.clone());
+                        names.insert(item.as_str());
                         collect(body, names);
                     }
                     Stmt::Expression(_) | Stmt::Return(_) => {}
@@ -118,11 +118,11 @@ impl Program {
         let mut names = BTreeSet::new();
         collect(&self.statements, &mut names);
         for procedure in self.procedures.values() {
-            names.insert(procedure.name.clone());
-            names.extend(procedure.parameters.iter().cloned());
+            names.insert(procedure.name.as_str());
+            names.extend(procedure.parameters.iter().map(String::as_str));
             collect(&procedure.body, &mut names);
         }
-        names.into_iter().collect()
+        names.into_iter().map(str::to_owned).collect()
     }
 }
 

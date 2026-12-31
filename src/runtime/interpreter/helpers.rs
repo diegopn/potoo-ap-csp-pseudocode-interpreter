@@ -97,9 +97,9 @@ impl<H: Host> Interpreter<H> {
         }
     }
 
-    pub(super) fn boolean(value: Value) -> Result<bool, RuntimeError> {
+    pub(super) fn boolean(value: &Value) -> Result<bool, RuntimeError> {
         if let Value::Boolean(b) = value {
-            Ok(b)
+            Ok(*b)
         } else {
             Err(Self::runtime_error("expected a Boolean"))
         }
